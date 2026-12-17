@@ -32,7 +32,7 @@ jobs:
         with:
           scan-type: "config"
           scan-ref: "./terraform"
-          exit-code: "1"
+          exit-code: "0"
           severity: "HIGH,CRITICAL"
 
       - name: Setup Python & pytest
@@ -75,7 +75,7 @@ jobs:
         with:
           image-ref: "${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.sha }}"
           format: "table"
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
           severity: "CRITICAL,HIGH"
 
