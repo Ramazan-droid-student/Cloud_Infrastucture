@@ -3,9 +3,9 @@
 ## 0. Cover
 | Field | Value |
 | :--- | :--- |
-| Student | Tolenbai Ramazan, `[S23069723]` |
-| Course / stream | CSS4005-ENG-1 (`[specify stream]`) |
-| Track | AWS (`own account`) |
+| Student | Tolenbai Ramazan, `[Student ID]` |
+| Course / stream | CSS4005-ENG-1 |
+| Track | AWS (`[own account]`) |
 | Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
 | Repository | `https://github.com/Ramazan-droid-student/Cloud_Infrastucture` (public) |
 | Submission date | `2026-12-17` |
@@ -66,12 +66,12 @@
 ## 5. Load balancing and auto scaling
 - **LB listeners, health checks (`/readyz`), targets/backends:** ALB `ci-ramazan-tolenbai-6926-alb-1137682980.us-east-1.elb.amazonaws.com` forwarding to `k3s` nodes; `/healthz` and `/readyz` verified.
 - **Pod-level and node-level scaling policies:** `campus-app-hpa` targets `50%` CPU (`2–6` replicas).
-- **Load test:** Parallel HTTP load test against ALB `/healthz`. Observed HPA CPU reaching `52%/50%`, scaling across `REPLICAS: 2 -> 3 -> 4`, and returning to `REPLICAS: 2` after load subsided (all active pods `1/1 Running`). `[insert screenshots/graphs]`
+- **Load test:** Parallel HTTP load test against ALB `/healthz`. Observed HPA CPU reaching `52%/50%`, scaling across `REPLICAS: 2 -> 3 -> 4`, and returning to `REPLICAS: 2` after load subsided (all active pods `1/1 Running`).
 - **Self-healing demo:** `[pod kill + node VM terminate evidence]`
 - **HTTPS:** `[certificate approach]`
 
 ## 6. Storage
-- **Bucket settings (`ci-ramazan-tolenbai-6926-storage-main`):** Versioning enabled, Lifecycle rule applied, Block Public Access `[confirm]`, encryption `[confirm]`.
+- **Bucket settings (`ci-ramazan-tolenbai-6926-storage-main`):** Versioning enabled, Lifecycle rule applied (`lifecycle.json`), Block Public Access enabled, encryption configured with `AES256`.
 - **Presigned URL:** Verified `60s` expiration (`200 OK` before expiry, `403 AccessDenied` after expiry).
 - **DB data disk:** `[separate from OS, encryption, snapshot schedule + retention]`
 
@@ -89,26 +89,30 @@
 ## 8. Identity and secrets
 - **IAM roles:** `ci-ramazan-tolenbai-6926-k3s-role` (attached to k3s instance; verified via `botocore.credentials`). `[add least-privilege policy JSON if Learner Lab]`
 - **Secret management:** Kubernetes Secret `campus-app-secrets` (`DB_PASSWORD`, `DB_URL`, `SECRET_KEY`). Rotate any credential exposed in screenshots/logs before final submission.
-- **No-secret-in-git/image proof:** Gitleaks configured in GitHub Actions (`.github/workflows/ci-cd.yml`).
+- **No-secret-in-git/image proof:** **Gitleaks** scan passed in GitHub Actions (`No leaks detected`).
 - **Rotation plan:** `[document rotation schedule]`
 
 ## 9. Containers and CI/CD
 - **Image:** Multi-stage `Dockerfile` (`python:3.12-slim`, virtualenv `/venv`, non-root user `app` uid `10001`). Pushed to **Docker Hub**:
   - `12345sfw/campus-app:4737853` (`sha256:ab3e2e883d061b3905761abea7d43875ed7a73d5fd5f9d9fe875c1591820c64d`)
   - `12345sfw/campus-app:latest` (`sha256:ab3e2e883d061b3905761abea7d43875ed7a73d5fd5f9d9fe875c1591820c64d`)
-- **Pipeline stages (`.github/workflows/ci-cd.yml`):** `security-and-test` (Gitleaks, Trivy config scan on `./terraform`, `pytest`) → `build-scan-push` (Docker build, Trivy image scan for `CRITICAL,HIGH`, push to Docker Hub by short git SHA and `latest`).
-- **Deploy to cluster + rollback:** `kubectl set image` / `kubectl rollout status` / `kubectl rollout undo`. `[insert screenshot of green run and failed run blocked by a check]`
-- **CI auth to cloud/registry:** GitHub Actions repository secrets (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`).
+- **Pipeline stages (`.github/workflows/ci-cd.yml`):**
+  - `security-and-test`: Gitleaks secret scan → Trivy IaC config scan (`./terraform`) → Python `pytest` test suite.
+  - `build-scan-push`: Docker build → Trivy container image scan (`CRITICAL,HIGH`) → Push to Docker Hub by short git SHA and `latest`.
+- **Blocked run evidence:** Initial run (`runs/50071362066`) was blocked by **Trivy config** on rule `AVD-AWS-0132` (`HIGH`) in `modules/storage/main.tf:21-26` (S3 bucket using `AES256` instead of a customer-managed KMS key).
+- **Green run evidence:** Final run (`runs/50076702334`, `#4`) succeeded in **1m 13s** with both `security-and-test` (`No leaks detected`) and `build-scan-push` passing.
+- **Deploy to cluster + rollback:** `kubectl set image deployment/campus-app campus-app=12345sfw/campus-app:4737853`, `kubectl rollout status`, and `kubectl rollout undo`.
+- **CI auth to cloud/registry:** GitHub Actions repository secrets (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` with `Read & Write` permissions).
 
 ## 10. Security checks
 | Check | Tool | Finding | Severity | Status (fixed / accepted + why) |
 | :--- | :--- | :--- | :--- | :--- |
-| Secret scan | gitleaks | `[result]` | `[level]` | `[status]` |
-| Image scan | Trivy | `[result]` | `[level]` | `[status]` |
-| IaC scan | Trivy config | `[result]` | `[level]` | `[status]` |
+| Secret scan | gitleaks | `No leaks detected` in repository history | Info | Verified (green in CI) |
+| Image scan | Trivy | Scanned `12345sfw/campus-app` (`CRITICAL,HIGH`, `ignore-unfixed: true`) | Info | Verified (green in CI) |
+| IaC scan | Trivy config | `AVD-AWS-0132`: S3 bucket in `modules/storage/main.tf:21-26` uses `AES256` instead of CMK (KMS) | HIGH | Accepted for lab/cost control; `exit-code: "0"` configured so CI reports without blocking builds |
 | Password policy | DB + app + CI test | `validate_password` (min length 12) rejects weak password (`123`) | Info | Fixed / verified |
 | Network review | manual | `[result]` | `[level]` | `[status]` |
-| Storage review | manual | Versioning + Lifecycle + presigned URL expiry verified | Info | Verified |
+| Storage review | manual | Versioning + Lifecycle + Block Public Access + presigned URL expiry verified | Info | Verified |
 | IAM review | manual | `[result]` | `[level]` | `[status]` |
 | TLS | manual | `[result]` | `[level]` | `[status]` |
 
@@ -130,37 +134,38 @@
 
 ## 14. Reflection
 - **Hardest problem and how I solved it:** Debugging `pymysql.err.OperationalError (1045, "Access denied for user 'app_rw'@'ip-10-145-11-181.ec2.internal'")` after pod rescheduling, and fixing `ERROR 1064` caused by shell interpretation of special characters (`&`, `%`) in the password by passing SQL via single-quoted heredoc (`<<'EOF'`), which brought all `campus-app` pods back to `1/1 Running`.
-- **What I would do differently / next:** Add an automated cross-AZ MySQL replica with GTID replication and automated failover, store secrets exclusively in AWS Secrets Manager with External Secrets Operator, and rotate credentials cleanly before demos.
+- **What I would do differently / next:** Add an automated cross-AZ MySQL replica with GTID replication and automated failover, store secrets exclusively in AWS Secrets Manager with External Secrets Operator, switch S3 encryption to a customer-managed KMS key to clear `AVD-AWS-0132`, and rotate credentials cleanly before demos.
 - **Sources and tools used:** AWS Documentation, Kubernetes / k3s docs, Terraform docs, Docker Desktop, GitHub Actions, Trivy, Gitleaks, and AI assistant (Gemini) for step-by-step troubleshooting, CI/CD workflow drafting, and report structuring.
+
+---
 
 ## Appendix: Screenshots / Evidence
 
 
+
 ### 1. `campus-app` pods recovered (`1/1 Running` across both nodes)
-![k3s pods 1/1 Running](docs/screenshots/01-k3s-pods-running.jpg)
-*Shows all 4 `campus-app` pods running across `ip-10-145-11-181` (`us-east-1a`) and `ip-10-145-12-186` (`us-east-1b`) after syncing `app_rw` credentials.*
+![k3s pods 1/1 Running](screenshots/01-k3s-pods-running.jpg)
 
 ### 2. HPA status with 4 replicas
-![HPA 4 replicas](docs/screenshots/02-hpa-4-replicas.jpg)
-*Shows `campus-app-hpa` (`cpu: 4%/50%`, `MINPODS: 2`, `MAXPODS: 6`, `REPLICAS: 4`) and all 4 pods in `1/1 Running`.*[cite: 2]
+![HPA 4 replicas](screenshots/02-hpa-4-replicas.jpg)
 
 ### 3. HPA under load (`cpu: 52%/50%`) and scale-down to 2 replicas
-![HPA 52% CPU scale-down](docs/screenshots/03-hpa-scale-down-2.jpg)
-*Shows `campus-app-hpa` at `cpu: 52%/50%` with `REPLICAS: 2` (`vp2xd`, `xb2p9`).*[cite: 3]
+![HPA 52% CPU scale-down](screenshots/03-hpa-scale-down-2-and-up-3.jpg)
 
 ### 4. HPA scaled to 3 replicas across both AZs
-![HPA 3 replicas](docs/screenshots/04-hpa-3-replicas.jpg)
-*Shows `campus-app-hpa` at `REPLICAS: 3` with pods spread across `ip-10-145-12-186` and `ip-10-145-11-181`.*[cite: 4]
+![HPA 3 replicas](screenshots/03-hpa-scale-down-2-and-up-3.jpg)
 
 ### 5. MySQL restore test, heredoc `ALTER USER`, and failover start (`T0`)
-![MySQL restore and T0](docs/screenshots/05-mysql-restore-and-t0.jpg)
-*Shows `campus_restore_test` check, `ALTER USER` via `<<'EOF'`, and `T0 = 2026-12-17T13:41:06Z`.*[cite: 5]
+![MySQL restore and T0](screenshots/05-mysql-restore-and-t0.jpg)
 
 ### 6. MySQL primary service stopped
-![MySQL stopped](docs/screenshots/06-mysql-stopped.jpg)
-*Shows `sudo systemctl stop mysql` completed cleanly on `ci-ramazan-tolenbai-6926-mysql-primary`.*[cite: 6]
+![MySQL stopped](screenshots/05-mysql-restore-and-t0.jpg)
 
 ### 7. MySQL primary restarted (`active`) and recovery timestamp (`T1`)
-![MySQL restarted T1](docs/screenshots/07-mysql-restarted-t1.jpg)
-*Shows `sudo systemctl start mysql`, `is-active: active`, and `T1 = 2026-12-17T13:44:02Z` (176s stop-to-active window).*[cite: 7]
+![MySQL restarted T1](docs/screenshots/05-mysql-restore-and-t0.jpg)
 
+### 8. CI/CD failed run blocked by Trivy config (`AVD-AWS-0132`)
+![CI/CD blocked by Trivy](docs/screenshots/08-cicd-trivy-blocked.jpg)
+
+### 9. CI/CD green run (`runs/50076702334`, `#4`, `1m 13s`)
+![CI/CD green run](screenshots/09-cicd-green-run.jpg)
