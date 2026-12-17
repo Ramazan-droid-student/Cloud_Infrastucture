@@ -1,0 +1,103 @@
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: campus-app-config
+data:
+  APP_NAME: "charity-donations"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  STORAGE_BACKEND: "s3"
+  BUCKET: "ci-ramazan-tolenbai-6926-storage-main"
+  PASSWORD_MIN_LENGTH: "12"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: campus-app
+  labels:
+    app: campus-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: campus-app
+  template:
+    metadata:
+      labels:
+        app: campus-app
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: campus-app
+      containers:
+        - name: campus-app
+          image: 102171546181.dkr.ecr.us-east-1.amazonaws.com/ci-ramazan-tolenbai-6926-app:v1
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: campus-app-config
+            - secretRef:
+                name: campus-app-secrets
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: campus-app
+spec:
+  type: NodePort
+  selector:
+    app: campus-app
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30080
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: campus-app-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: campus-app
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+EOF
+
