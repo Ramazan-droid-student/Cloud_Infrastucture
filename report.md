@@ -1,226 +1,166 @@
 # CSS4005 Final Project Report
 
 ## 0. Cover
-
 | Field | Value |
 | :--- | :--- |
-| **Student** | Tolenbai Ramazan, `[S23069723]` |
-| **Course / stream** | `[CSS4005-ENG-1 / ENG-2]` |
-| **Track** | AWS (`[own account / Learner Lab]`) |
-| **Region / zones** | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
-| **Repository** | `https://github.com/[you]/[repo]` (public) |
-| **Demo video (if torn down)** | `[link]` |
-| **Submission date** | `2026-12-17` |
+| Student | Tolenbai Ramazan, `[S23069723]` |
+| Course / stream | CSS4005-ENG-1 (`[specify stream]`) |
+| Track | AWS (`own account`) |
+| Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
+| Repository | `https://github.com/Ramazan-droid-student/Cloud_Infrastucture` (public) |
+| Submission date | `2026-12-17` |
 
 ## 1. Variant applied
-
 | Field | My value | Where it is applied (file / screenshot) |
 | :--- | :--- | :--- |
-| **theme** | `charity-donations` | `APP_NAME`, home page via ALB (`charity-donations`) |
-| **resource_prefix** | `ci-ramazan-tolenbai-6926` | Names of all AWS resources (`ci-ramazan-tolenbai-6926-k3s-server`, `ci-ramazan-tolenbai-6926-mysql-primary`, `ci-ramazan-tolenbai-6926-alb-...`, `ci-ramazan-tolenbai-6926-app:v1`) |
-| **vpc_cidr** | `10.145.0.0/16` | VPC `vpc-0663109f9a7c9cfda` and subnets (`10.145.11.x`, `10.145.12.x`, `10.145.21.x`) |
-| **traffic_pattern** | `[steady / spiky / scheduled-peaks]` | `[scaling policies, load test]` |
-| **rpo** | `[15 min / 1 h / 4 h]` | `[backup / snapshot schedule, replication]` |
-| **rto** | `[30 min / 1 h / 4 h]` | `[restore + failover drill timings]` |
-| **monthly_budget_usd** | `[15 / 25 / 40]` | `[budget alert / lab spend]` |
-| **db_engine** | `mysql` | Self-hosted `ci-ramazan-tolenbai-6926-mysql-primary` (`10.145.21.79`) `[+ replica]` |
-| **clickhouse_required** | `[yes / no]` | `[ClickHouse node or "no"]` |
-| **cluster** | `k3s` on EC2 nodes | `ip-10-145-11-181` (`k3s-server`), `ip-10-145-12-186` (worker) |
-| **hpa_cpu_target** | `50` | `horizontalpodautoscaler.autoscaling/campus-app-hpa` (`cpu: 4%/50%`) |
-| **password_min_length** | `[12-16]` | `[DB policy, app checker, CI test]` |
-| **password_require_symbol** | `[yes / no]` | `[same]` |
-| **alert_cpu_pct** | `[60 / 70 / 80]` | `[CPU alarm]` |
-| **alert_5xx_per_min** | `[5 / 10 / 20]` | `[5xx alarm]` |
-| **backup_retention_days** | `[7 / 14 / 30]` | `[snapshot + logical backup retention]` |
+| theme | `[value]` | `APP_NAME`, item type |
+| resource_prefix | `ci-ramazan-tolenbai-6926` | Resource names + tags across AWS resources |
+| vpc_cidr | `[e.g. 10.145.0.0/16]` | VPC + subnet plan (`terraform/`) |
+| traffic_pattern | `[value]` | Scaling policies, load test |
+| rpo | `[value]` | Backup / snapshot schedule, replication |
+| rto | `[value]` | Restore + failover drill timings |
+| monthly_budget_usd | `[value]` | Budget alert / lab spend |
+| db_engine | `MySQL` | Primary (`ci-ramazan-tolenbai-6926-mysql-primary`) |
+| clickhouse_required | `[yes / no]` | ClickHouse node (or "no") |
+| cluster | `k3s` | Cluster build (`ci-ramazan-tolenbai-6926-k3s-server`) |
+| hpa_cpu_target | `50%` | HPA manifest (`campus-app-hpa`) |
+| password_min_length | `12` | DB `validate_password` policy, app checker, CI test |
+| password_require_symbol | `[yes / no]` | Same |
+| alert_cpu_pct | `[value]` | CPU alarm |
+| alert_5xx_per_min | `[value]` | 5xx alarm |
+| backup_retention_days | `[value]` | Snapshot + logical backup retention |
 
 ## 2. Architecture
-
 ### 2.1 Diagram
-
-`[Insert your architecture diagram with zones us-east-1a / us-east-1b, subnets with CIDRs, ALB, k3s cluster nodes, MySQL primary/replica, NAT, S3 bucket, ECR registry, SSM Parameter Store, monitoring, and CI/CD.]`
+`[Insert architecture diagram: AZs us-east-1a / us-east-1b, subnets with CIDRs, ALB, k3s nodes, MySQL primary/replica (+ ClickHouse if required), NAT, S3 bucket, Docker Hub registry, Secrets Manager / k3s Secret, monitoring, GitHub Actions CI/CD]`
 
 ### 2.2 Shared responsibility
+- **AWS responsibility:** Physical data center security, hypervisor, host hardware, network fabric, managed services (ALB, S3, IAM, SSM, EBS).
+- **My responsibility:** VPC/subnet/SG/NACL design, OS patching and hardening on EC2 nodes, `k3s` cluster configuration, container image security, IAM least privilege, Kubernetes Secrets, and **self-hosted MySQL** operations (installation, roles, `validate_password`, backups to S3, restore testing, and failover).
 
-* **AWS responsibility (Security *of* the Cloud):** physical security of data centers, EC2 hardware, VPC networking infrastructure, and managed services (ALB, S3, ECR, SSM Parameter Store).
-* **My responsibility (Security *in* the Cloud):** Ubuntu OS configuration on EC2, k3s cluster setup and updates, Security Groups and NACL rules, S3 encryption and access policies, IAM roles, and **full administration of self-hosted MySQL** (installation, patching, replication, password policy, backups, restore, and failover), which would otherwise be handled by the provider in RDS.
-
-### 2.3 Architecture Decision Records (≥ 4)
-
-1. **ADR-001: k3s on EC2 instead of Amazon EKS**
-   * *Context:* A resilient Kubernetes cluster across 2 availability zones is required within a strict budget.
-   * *Decision:* Use self-managed `k3s` on EC2 (`t3.small`).
-   * *Alternatives considered:* Amazon EKS (high fixed control plane cost).
-   * *Consequences:* Lower cost and full control over the cluster, at the expense of managing node updates and operations manually.
-
-2. **ADR-002: AWS SSM Parameter Store SecureString for secrets**
-   * *Context:* Storing `SECRET_KEY`, `DB_APP_RW_PASSWORD`, and connection parameters outside the repository and user data.
-   * *Decision:* Use SSM Parameter Store SecureString (`/ci-ramazan-tolenbai-6926/...`) injected into Kubernetes Secrets at deploy time.
-   * *Alternatives considered:* AWS Secrets Manager (additional cost/restrictions in lab environments).
-   * *Consequences:* Secure secret storage with no secrets committed to git and minimal cost.
-
-3. **ADR-003: Single NAT Gateway vs NAT Gateway per AZ**
-   * *Context:* Outbound internet access is needed for private nodes (ECR image pulls, OS updates) while staying within the monthly budget.
-   * *Decision:* `[Specify your choice: 1 NAT Gateway to save cost or 2 NAT Gateways for full AZ resilience]`.
-   * *Alternatives considered:* `[The other option]`.
-   * *Consequences:* `[Trade-off between cost and availability]`.
-
-4. **ADR-004: Self-hosted MySQL Primary (+ Replica) on EC2 in DB subnets**
-   * *Context:* Project requirements prohibit using RDS/Cloud SQL and running the database inside Kubernetes.
-   * *Decision:* Deploy MySQL on dedicated EC2 instances in private DB subnets, accessible via `mysql+pymysql` only from the cluster subnet.
-   * *Alternatives considered:* RDS for MySQL, StatefulSet inside k3s.
-   * *Consequences:* Full control over privileges, disks, and replication, with higher operational effort for backups and failover.
+### 2.3 Architecture Decision Records (>= 4)
+1. **ADR-01: Self-hosted k3s on EC2 vs EKS** — Context: cost-controlled multi-AZ Kubernetes for coursework. Decision: `k3s` across `us-east-1a` and `us-east-1b`. Alternatives: Amazon EKS (higher control-plane cost). Consequences: lower cost, full control over cluster nodes, more operational effort.
+2. **ADR-02: Self-hosted MySQL vs Amazon RDS** — Context: project requirement for self-hosted DB management. Decision: MySQL on EC2 (`ci-ramazan-tolenbai-6926-mysql-primary`). Alternatives: Amazon RDS MySQL. Consequences: direct control over roles, `validate_password`, and backup scripts, but patching, HA, and failover are my responsibility.
+3. **ADR-03: AWS SSM Session Manager vs Public SSH** — Context: remote access without exposing port 22. Decision: SSM Session Manager for `k3s-server` and `mysql-primary`. Alternatives: public SSH / bastion host. Consequences: zero public SSH exposure and audited sessions.
+4. **ADR-04: Docker Hub Registry with Immutable Git SHA Tags** — Context: reliable image versioning and rollback for CI/CD. Decision: push to `docker.io/12345sfw/campus-app` tagged with short git SHA (`4737853`) and `latest`. Alternatives: GHCR (hit local PAT `denied` error during push), Amazon ECR. Consequences: immutable SHA deployments and straightforward `kubectl rollout undo`.
 
 ## 3. Networking
-
-### Subnet plan table
-
-| Tier | Zone | Subnet / CIDR | Route table |
+| Tier | Zone | CIDR | Route table / route |
 | :--- | :--- | :--- | :--- |
-| Public | `us-east-1a` | `[CIDR]` | `[IGW]` |
-| Public | `us-east-1b` | `[CIDR]` | `[IGW]` |
-| App (private) | `us-east-1a` | `subnet-006618663d09e372d` (`10.145.11.x`) | `[NAT]` |
-| App (private) | `us-east-1b` | `10.145.12.x` | `[NAT]` |
-| DB (private) | `us-east-1a` | `10.145.21.x` | `[local / no IGW]` |
-| DB (private) | `us-east-1b` | `[CIDR]` | `[local / no IGW]` |
+| `[Public / Private]` | `us-east-1a` | `[10.145.x.0/24]` | `[igw / nat]` |
+| `[Public / Private]` | `us-east-1b` | `[10.145.y.0/24]` | `[igw / nat]` |
 
-### Security groups / firewall rules table
-
-| Resource SG | Rule / Direction | Source | Port / Protocol | Justification |
-| :--- | :--- | :--- | :--- | :--- |
-| ALB SG | Inbound | `0.0.0.0/0` | `80/TCP` (`443/TCP`) | Incoming HTTP/HTTPS traffic |
-| k3s Nodes SG | Inbound | ALB SG | `30080/TCP` | Traffic from ALB to `campus-app` NodePort service |
-| MySQL DB SG | Inbound | k3s Nodes SG | `3306/TCP` | Application access to the database |
-
-### Second layer (NACL)
-
-`[Describe NACL rules for the DB subnets.]`
-
-### Evidence
-
-* `[Insert screenshot/output proving port 3306 is unreachable from the internet and from the public tier.]`
+- **Security groups / firewall rules table:** `[rule -> source -> port -> why]`
+- **Second layer (NACL / firewall policy) and why:** `[document NACL rules]`
+- **Evidence:** `[DB port 3306 unreachable from the internet and from the public tier]`
 
 ## 4. Compute, Linux and the Kubernetes cluster
-
-* **Compute:** `t3.small` instances running Ubuntu 22.04 LTS (`ami-073377883967f9a10`):
-  * `ci-ramazan-tolenbai-6926-k3s-server` (`i-086108f964ff7dedf`, `ip-10-145-11-181`, `us-east-1a`)
-  * worker node (`ip-10-145-12-186`, `us-east-1b`)
-  * `ci-ramazan-tolenbai-6926-mysql-primary` (`i-09e7f0ab44279faa8`, `10.145.21.79`)
-* **Remote access:** bastion-less access via **AWS SSM Session Manager** (no public SSH).
-* **Hardening:** `[Insert ss -tulpn and systemctl status outputs on a k3s node and DB server.]`
-* **Workload (`campus-app`):**
-  * Image: `102171546181.dkr.ecr.us-east-1.amazonaws.com/ci-ramazan-tolenbai-6926-app:v1`
-  * Probes: `livenessProbe` on `:8000/healthz`, `readinessProbe` on `:8000/readyz`
-  * Requests: `cpu: 100m`, `memory: 128Mi`
-  * Zone spreading: `Topology Spread Constraints: topology.kubernetes.io/zone:ScheduleAnyway when max skew 1 is exceeded`
-  * ConfigMap: `campus-app-config` (`8` keys, including `APP_OWNER: Tolenbai Ramazan`, `APP_VERSION: v1`)
-  * Secrets: `campus-app-secrets` (`SECRET_KEY`, `DB_PASSWORD`, `DB_URL`), `ecr-cred` (`kubernetes.io/dockerconfigjson`)
-* **Cluster evidence (`kubectl get pods -l app=campus-app -o wide`):**
-  ```text
-  NAME                          READY   STATUS    RESTARTS   AGE     IP          NODE
-  campus-app-5468694745-lw8h9   1/1     Running   0          6m12s   10.42.1.6   ip-10-145-12-186
-  campus-app-5468694745-xb2p9   1/1     Running   0          6m24s   10.42.3.6   ip-10-145-11-181
-  ```
-* **HPA (`kubectl get all,hpa,cm,secret`):**
-  ```text
-  horizontalpodautoscaler.autoscaling/campus-app-hpa   Deployment/campus-app   cpu: 4%/50%   2   6   2   32m
-  ```
-* **Rolling update + rollback evidence:** `[Insert kubectl rollout history deployment campus-app output and rollback demonstration.]`
-* **Node / zone failure drill:** `[Describe node stop/drain steps, pod rescheduling, and user-visible impact.]`
+- **Launch / instance templates and startup scripts:** `[node + DB roles]`
+- **Hardening:** non-root container user (`uid 10001`, `app` in `Dockerfile`), patching (`apt-get update && apt-get upgrade -y`), open ports (`ss -tulpn`), remote access without public SSH via **AWS Systems Manager Session Manager** (`i-086108f964ff7dedf`, `i-09e7f0ab44279faa8`).
+- **Cluster:** `k3s` (`ci-ramazan-tolenbai-6926-k3s-server`), nodes across two zones: `ip-10-145-11-181` (`us-east-1a`) and `ip-10-145-12-186` (`us-east-1b`). `[insert kubectl get nodes -L topology.kubernetes.io/zone]`
+- **Workload:** Deployment `campus-app` (image `12345sfw/campus-app:4737853`, probes `/healthz` and `/readyz`, non-root user, secrets from `campus-app-secrets`, IAM role `ci-ramazan-tolenbai-6926-k3s-role`).
+- **HPA:** `campus-app-hpa` (`minReplicas: 2`, `maxReplicas: 6`, target CPU `50%`).
+- **Rolling update + rollback evidence:** `[insert kubectl rollout history]`
+- **Node / zone failure drill:** `[describe node drain/failure, pods rescheduled across zones, user impact]`
 
 ## 5. Load balancing and auto scaling
-
-* **ALB DNS:** `ci-ramazan-tolenbai-6926-alb-1137682980.us-east-1.elb.amazonaws.com`
-* **Health check:** `/readyz` → `HTTP/1.1 200 OK`:
-  ```json
-  {"ready":true,"checks":{"db":true,"storage":true}}
-  ```
-* **Target path:** ALB → Target Group → Service `campus-app` (`NodePort 8000:30080/TCP`) → Pods.
-* **Load balancing verification (`curl.exe` loop, 10 requests):**
-  * Requests were distributed across **both** pods: `campus-app-5468694745-lw8h9` (8 requests) and `campus-app-5468694745-xb2p9` (2 requests).
-  * Both responses display `Owner: Tolenbai Ramazan` and `Version v1`.
-* **Load test & scaling graphs:** `[Insert k6/hey/ab/locust load test results and graphs.]`
-* **Self-healing demo:** `[Insert evidence of recovery after killing a pod / terminating a node.]`
-* **HTTPS:** `[Describe certificate approach: ACM or self-signed.]`
+- **LB listeners, health checks (`/readyz`), targets/backends:** ALB `ci-ramazan-tolenbai-6926-alb-1137682980.us-east-1.elb.amazonaws.com` forwarding to `k3s` nodes; `/healthz` and `/readyz` verified.
+- **Pod-level and node-level scaling policies:** `campus-app-hpa` targets `50%` CPU (`2–6` replicas).
+- **Load test:** Parallel HTTP load test against ALB `/healthz`. Observed HPA CPU reaching `52%/50%`, scaling across `REPLICAS: 2 -> 3 -> 4`, and returning to `REPLICAS: 2` after load subsided (all active pods `1/1 Running`). `[insert screenshots/graphs]`
+- **Self-healing demo:** `[pod kill + node VM terminate evidence]`
+- **HTTPS:** `[certificate approach]`
 
 ## 6. Storage
-
-* **S3 bucket:** `[Insert bucket name with prefix, versioning settings, lifecycle JSON, Block Public Access, and encryption.]`
-* **Presigned URL:** `[Insert evidence of a presigned URL working and expiring.]`
-* **DB data disk & snapshots:** `[Insert details of the separate EBS disk for MySQL, encryption, and snapshot schedule.]`
+- **Bucket settings (`ci-ramazan-tolenbai-6926-storage-main`):** Versioning enabled, Lifecycle rule applied, Block Public Access `[confirm]`, encryption `[confirm]`.
+- **Presigned URL:** Verified `60s` expiration (`200 OK` before expiry, `403 AccessDenied` after expiry).
+- **DB data disk:** `[separate from OS, encryption, snapshot schedule + retention]`
 
 ## 7. Self-hosted database
-
-* **Engine & placement:** MySQL on `ci-ramazan-tolenbai-6926-mysql-primary` (`10.145.21.79`, `i-09e7f0ab44279faa8`). `[Add replica placement and replication lag evidence.]`
-* **Access & roles:** The `app_rw` user is configured for the cluster subnet (`10.145.%`) with privileges on the `campus` database. `[Add evidence of a denied action for app_rw and app_ro.]`
-* **Password policy:** `[Insert validate_password configuration and example of a weak password being rejected.]`
-* **Backups, restore test & failover drill:** `[Add mysqldump to S3 schedule, restore duration vs RTO, and failover drill results.]`
-* **Self-hosted vs managed (RDS):**
-
-| Aspect | Self-hosted MySQL (EC2) | Amazon RDS |
-| :--- | :--- | :--- |
-| **Backups** | Managed manually (DLM + `mysqldump` to S3) | Automated backups and point-in-time recovery |
-| **Patching** | Manual OS and MySQL updates | Automated maintenance windows |
-| **Failover** | Manual or scripted replica promotion | Automated Multi-AZ failover |
-| **Cost** | Lower on small fixed instances | Higher due to managed service and HA overhead |
-| **Effort** | High operational effort | Minimal operational effort |
+- **Engine & placement:** MySQL on `ci-ramazan-tolenbai-6926-mysql-primary` (`i-09e7f0ab44279faa8`), database `campus`, table `items`.
+- **Replication setup and lag:** Primary-only verified in this run (`SHOW REPLICA STATUS\G` empty on primary). `[document replica node/lag if added or note single-primary limitation]`
+- **ClickHouse (if required):** `[how the app uses it, or "Not required"]`
+- **Roles (`admin` / `app_rw` / `app_ro`):** Grants configured; denied actions verified (`INSERT` for `app_ro`, `DROP` for `app_rw`). Synchronized `app_rw` password using heredoc (`<<'EOF'`) to prevent shell expansion of special characters (`&`, `%`), resolving SQLAlchemy `OperationalError 1045`.
+- **Password policy:** `validate_password` enabled (min length `12`); weak password (`123`) rejected in DB and via `/api/admin/check-password`.
+- **Backups:** Logical dump (`mysqldump`) uploaded to `s3://ci-ramazan-tolenbai-6926-storage-main/backups/campus_clean_2026-12-17_1320.sql`.
+- **Restore test:** Restored into `campus_restore_test`, verified `items` table, then dropped temporary DB and removed `/tmp/campus_clean.sql`.
+- **Failover / recovery drill:** Stopped MySQL service at `T0 = 2026-12-17T13:41:06Z` (`sudo systemctl stop mysql`), restarted and confirmed `active` at `T1 = 2026-12-17T13:44:02Z` (total window: **2m 56s / 176s**). `[compare against target RTO/RPO]`
+- **Self-hosted vs managed (RDS):** `[insert comparison table: backups, patching, failover, monitoring, cost, effort + conclusion]`
 
 ## 8. Identity and secrets
-
-* **IAM role:** k3s nodes use `ci-ramazan-tolenbai-6926-k3s-role` (access to ECR, SSM Parameter Store, and S3 without access keys on servers).
-* **Least-privilege review:** During setup, it was confirmed that the node role does not have overly broad permissions such as `ec2:DescribeInstances` or `elasticloadbalancing:DescribeLoadBalancers` (`UnauthorizedOperation` / `AccessDenied`).
-* **Least-privilege policy JSON (target for production):**
-  `[Attach JSON policy granting access only to /ci-ramazan-tolenbai-6926/* in SSM, the specific ECR repository, and the specific S3 bucket.]`
-* **Secrets management:** `SECRET_KEY`, `DB_PASSWORD`, and `DB_URL` are created from AWS SSM Parameter Store SecureString into `campus-app-secrets`. No secrets are committed to git.
-* **Rotation plan:** `[Describe zero-downtime password rotation plan for app_rw.]`
+- **IAM roles:** `ci-ramazan-tolenbai-6926-k3s-role` (attached to k3s instance; verified via `botocore.credentials`). `[add least-privilege policy JSON if Learner Lab]`
+- **Secret management:** Kubernetes Secret `campus-app-secrets` (`DB_PASSWORD`, `DB_URL`, `SECRET_KEY`). Rotate any credential exposed in screenshots/logs before final submission.
+- **No-secret-in-git/image proof:** Gitleaks configured in GitHub Actions (`.github/workflows/ci-cd.yml`).
+- **Rotation plan:** `[document rotation schedule]`
 
 ## 9. Containers and CI/CD
-
-* **Image:** `102171546181.dkr.ecr.us-east-1.amazonaws.com/ci-ramazan-tolenbai-6926-app:v1` (`116,400,727` bytes).
-* **Pipeline stages:** `[Insert screenshots of a green GitHub Actions run and a failed run blocked by a check.]`
-* **Deploy & rollback:** `[Insert deployment and rollback output.]`
-* **CI authentication:** `[Describe how CI authenticates to AWS and why.]`
+- **Image:** Multi-stage `Dockerfile` (`python:3.12-slim`, virtualenv `/venv`, non-root user `app` uid `10001`). Pushed to **Docker Hub**:
+  - `12345sfw/campus-app:4737853` (`sha256:ab3e2e883d061b3905761abea7d43875ed7a73d5fd5f9d9fe875c1591820c64d`)
+  - `12345sfw/campus-app:latest` (`sha256:ab3e2e883d061b3905761abea7d43875ed7a73d5fd5f9d9fe875c1591820c64d`)
+- **Pipeline stages (`.github/workflows/ci-cd.yml`):** `security-and-test` (Gitleaks, Trivy config scan on `./terraform`, `pytest`) → `build-scan-push` (Docker build, Trivy image scan for `CRITICAL,HIGH`, push to Docker Hub by short git SHA and `latest`).
+- **Deploy to cluster + rollback:** `kubectl set image` / `kubectl rollout status` / `kubectl rollout undo`. `[insert screenshot of green run and failed run blocked by a check]`
+- **CI auth to cloud/registry:** GitHub Actions repository secrets (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`).
 
 ## 10. Security checks
-
 | Check | Tool | Finding | Severity | Status (fixed / accepted + why) |
 | :--- | :--- | :--- | :--- | :--- |
-| Secret scan | `gitleaks` | `[...]` | `[...]` | `[...]` |
-| Image scan | `Trivy` / ECR | `[...]` | `[...]` | `[...]` |
-| IaC scan | `Trivy config` / `tfsec` / `Checkov` | `[...]` | `[...]` | `[...]` |
-| Password policy | DB + app + CI test | `[...]` | `[...]` | `[...]` |
-| Network review | manual | DB access restricted to `10.145.%` | Info | Fixed |
-| Storage review | manual | `[...]` | `[...]` | `[...]` |
-| IAM review | manual | No access keys; `DescribeInstances` denied | Info | Verified |
-| TLS | manual | `[...]` | `[...]` | `[...]` |
+| Secret scan | gitleaks | `[result]` | `[level]` | `[status]` |
+| Image scan | Trivy | `[result]` | `[level]` | `[status]` |
+| IaC scan | Trivy config | `[result]` | `[level]` | `[status]` |
+| Password policy | DB + app + CI test | `validate_password` (min length 12) rejects weak password (`123`) | Info | Fixed / verified |
+| Network review | manual | `[result]` | `[level]` | `[status]` |
+| Storage review | manual | Versioning + Lifecycle + presigned URL expiry verified | Info | Verified |
+| IAM review | manual | `[result]` | `[level]` | `[status]` |
+| TLS | manual | `[result]` | `[level]` | `[status]` |
 
 ## 11. Infrastructure as Code
-
-* **Module structure:** `[Insert Terraform directory tree.]`
-* **State backend:** `[Describe tfstate storage and protection.]`
-* **CI checks:** `[Confirm terraform fmt -check and terraform validate.]`
-* **Reproducibility:** `[Record timing for terraform destroy -> terraform apply.]`
+- **Module structure & state backend:** `[insert tree and backend protection details]`
+- **fmt / validate in CI:** `[status]`
+- **Reproducibility:** `[destroy / apply timing and result]`
 
 ## 12. Monitoring and logging
-
-* **Dashboards:** `[Screenshots of ALB, app RED from /metrics, node CPU/RAM, pods/HPA, and DB dashboards.]`
-* **Alerts (≥ 4):** `[List thresholds and attach screenshot of one alert firing and resolving.]`
-* **Centralized logs & `request_id` trace:** `[Insert saved query following one request_id.]`
+- **Dashboards:** `[LB, app RED, nodes/pods, DB]`
+- **Alerts (>= 4):** `[thresholds + one shown firing and resolving]`
+- **Centralized logs & `request_id` query:** `[saved query]`
 
 ## 13. High availability, Well-Architected and cost
-
-* **Zone-failure drill:** `[Results and user-visible impact.]`
-* **Well-Architected review:**
-  * *Operational Excellence:* `[...]`
-  * *Security:* `[...]`
-  * *Reliability:* `[...]`
-  * *Performance Efficiency:* `[...]`
-  * *Cost Optimization:* `[...]`
-  * *Sustainability:* `[...]`
-* **Cost:** `[Pricing Calculator 24/7 monthly estimate, actual spend, budget alert, and ≥ 3 optimizations.]`
-* **Teardown proof:** `[Screenshot after terraform destroy.]`
+- **Zone-failure drill results:** Pods verified running across `us-east-1a` and `us-east-1b`. `[attach final drill results]`
+- **Well-Architected review:** `[one paragraph per pillar with evidence]`
+- **Cost:** `[Pricing Calculator 24/7 month estimate, actual spend, budget alert at monthly_budget_usd, >= 3 optimizations]`
+- **Teardown proof:** `[terraform destroy output/screenshot]`
 
 ## 14. Reflection
+- **Hardest problem and how I solved it:** Debugging `pymysql.err.OperationalError (1045, "Access denied for user 'app_rw'@'ip-10-145-11-181.ec2.internal'")` after pod rescheduling, and fixing `ERROR 1064` caused by shell interpretation of special characters (`&`, `%`) in the password by passing SQL via single-quoted heredoc (`<<'EOF'`), which brought all `campus-app` pods back to `1/1 Running`.
+- **What I would do differently / next:** Add an automated cross-AZ MySQL replica with GTID replication and automated failover, store secrets exclusively in AWS Secrets Manager with External Secrets Operator, and rotate credentials cleanly before demos.
+- **Sources and tools used:** AWS Documentation, Kubernetes / k3s docs, Terraform docs, Docker Desktop, GitHub Actions, Trivy, Gitleaks, and AI assistant (Gemini) for step-by-step troubleshooting, CI/CD workflow drafting, and report structuring.
 
-* **Hardest problem and how I solved it:** During the initial k3s deployment, three issues occurred sequentially: `ImagePullBackOff` due to missing ECR authentication (resolved by creating `ecr-cred`), `CONFIG ERROR: DB_URL is required` (resolved by adding `DB_URL` with `mysql+pymysql` into `campus-app-secrets` from SSM Parameter Store), and MySQL Error `1130 Host is not allowed` (resolved by granting `app_rw@'10.145.%'` privileges on `mysql-primary`).
-* **What I would do differently / next:** move TLS to a valid ACM certificate with a custom domain, automate replication lag monitoring and backups, and fully automate manifest deployment via CI/CD.
-* **Sources and tools used:** AWS Documentation, k3s Documentation, template repository `weeebdev-edu/css4005-final-project`, AI assistant Gemini (used for diagnosing Kubernetes/MySQL logs and structuring the report).
+## Appendix: Screenshots / Evidence
+
+
+### 1. `campus-app` pods recovered (`1/1 Running` across both nodes)
+![k3s pods 1/1 Running](docs/screenshots/01-k3s-pods-running.jpg)
+*Shows all 4 `campus-app` pods running across `ip-10-145-11-181` (`us-east-1a`) and `ip-10-145-12-186` (`us-east-1b`) after syncing `app_rw` credentials.*
+
+### 2. HPA status with 4 replicas
+![HPA 4 replicas](docs/screenshots/02-hpa-4-replicas.jpg)
+*Shows `campus-app-hpa` (`cpu: 4%/50%`, `MINPODS: 2`, `MAXPODS: 6`, `REPLICAS: 4`) and all 4 pods in `1/1 Running`.*[cite: 2]
+
+### 3. HPA under load (`cpu: 52%/50%`) and scale-down to 2 replicas
+![HPA 52% CPU scale-down](docs/screenshots/03-hpa-scale-down-2.jpg)
+*Shows `campus-app-hpa` at `cpu: 52%/50%` with `REPLICAS: 2` (`vp2xd`, `xb2p9`).*[cite: 3]
+
+### 4. HPA scaled to 3 replicas across both AZs
+![HPA 3 replicas](docs/screenshots/04-hpa-3-replicas.jpg)
+*Shows `campus-app-hpa` at `REPLICAS: 3` with pods spread across `ip-10-145-12-186` and `ip-10-145-11-181`.*[cite: 4]
+
+### 5. MySQL restore test, heredoc `ALTER USER`, and failover start (`T0`)
+![MySQL restore and T0](docs/screenshots/05-mysql-restore-and-t0.jpg)
+*Shows `campus_restore_test` check, `ALTER USER` via `<<'EOF'`, and `T0 = 2026-12-17T13:41:06Z`.*[cite: 5]
+
+### 6. MySQL primary service stopped
+![MySQL stopped](docs/screenshots/06-mysql-stopped.jpg)
+*Shows `sudo systemctl stop mysql` completed cleanly on `ci-ramazan-tolenbai-6926-mysql-primary`.*[cite: 6]
+
+### 7. MySQL primary restarted (`active`) and recovery timestamp (`T1`)
+![MySQL restarted T1](docs/screenshots/07-mysql-restarted-t1.jpg)
+*Shows `sudo systemctl start mysql`, `is-active: active`, and `T1 = 2026-12-17T13:44:02Z` (176s stop-to-active window).*[cite: 7]
+
